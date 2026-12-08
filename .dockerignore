@@ -1,0 +1,8 @@
+.git
+.venv
+__pycache__
+*.pyc
+kahvecell.db
+frontend/node_modules
+frontend/dist
+backend/.pytest_cache

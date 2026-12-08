@@ -1,0 +1,29 @@
+# Ortam değişkenleri (GİZLİ VERİLER)
+.env
+*.env
+!.env.example
+
+# Veritabanı dosyaları
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Frontend & Build Çıktıları
+node_modules/
+frontend/dist/
+dist/
+build/
+
+# IDE & İşletim Sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

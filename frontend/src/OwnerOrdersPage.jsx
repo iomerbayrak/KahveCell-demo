@@ -1,0 +1,26 @@
+import { useEffect, useRef, useState } from 'react'
+import api from './api'
+
+const tabs = [
+  { key: 'CREATED', label: 'Bekleyen', action: 'ACCEPTED', button: 'Kabul Et' },
+  { key: 'ACCEPTED', label: 'Kabul Edilen', action: 'PREPARING', button: 'Hazırlamaya Başla' },
+  { key: 'PREPARING', label: 'Hazırlanıyor', action: 'READY', button: 'Hazır' },
+  { key: 'READY', label: 'Hazır', action: 'COMPLETED', button: 'QR Okut' },
+]
+const statusLabels = { CREATED: 'Bekliyor', ACCEPTED: 'Kabul Edildi', PREPARING: 'Hazırlanıyor', READY: 'Hazır', COMPLETED: 'Teslim Edildi' }
+
+export default function OwnerOrdersPage() {
+  const [orders, setOrders] = useState([]); const [active, setActive] = useState('CREATED'); const [scanner, setScanner] = useState(null); const [message, setMessage] = useState(null)
+  const load = () => api.get('/orders/shop').then(({ data }) => setOrders(data.data || [])).catch(() => setMessage({ type: 'error', text: 'Siparişler alınamadı.' }))
+  useEffect(() => { load(); const timer = setInterval(load, 5000); return () => clearInterval(timer) }, [])
+  const currentTab = tabs.find(tab => tab.key === active); const visible = orders.filter(order => order.status === active)
+  const update = async order => { try { const { data } = await api.patch(`/orders/${order.id}/status`, { status: currentTab.action }); setOrders(items => items.map(item => item.id === order.id ? data.data : item)); setMessage({ type: 'success', text: `Sipariş durumu: ${statusLabels[currentTab.action]}` }) } catch (error) { setMessage({ type: 'error', text: error.response?.data?.detail || 'Durum güncellenemedi.' }) } }
+  return <div className="page owner-page"><div className="eyebrow">DÜKKÂN YÖNETİMİ</div><h1>Siparişler</h1>{message && <div className={`notice ${message.type}`}>{message.text}</div>}<div className="owner-tabs">{tabs.map(tab => <button className={active === tab.key ? 'active' : ''} onClick={() => setActive(tab.key)} key={tab.key}>{tab.label}<span>{orders.filter(order => order.status === tab.key).length}</span></button>)}</div>{visible.length ? <div className="owner-order-list">{visible.map(order => <article className="owner-order-card" key={order.id}><div className="owner-order-head"><div><h2>{order.items?.length > 1 ? `${order.items.length} ürünlü sipariş` : order.product_name}</h2><p className="muted">Müşteri: {order.user_name || order.user_phone || order.user_id}</p><p className="muted">{new Date(order.created_at).toLocaleString('tr-TR')}</p></div><span className="status">{statusLabels[order.status] || order.status}</span></div><div className="owner-items">{(order.items || [{ product_name: order.product_name, quantity: 1, size: order.size, milk: order.milk, sugar: order.sugar, extra_shot: order.extra_shot }]).map((item, index) => <div key={index}><b>{item.quantity}× {item.product_name}</b><span>{item.size} · {item.milk} süt · {item.sugar} şeker{item.extra_shot ? ' · Ekstra shot' : ''}</span></div>)}</div>{active === 'READY' ? <button className="primary" onClick={() => setScanner(order)}>QR Okut</button> : <button className="primary" onClick={() => update(order)}>{currentTab.button}</button>}</article>)}</div> : <div className="empty">Bu durumda bekleyen sipariş yok.</div>}{scanner && <QrScanner order={scanner} onClose={() => setScanner(null)} onVerified={() => { setScanner(null); load(); setMessage({ type: 'success', text: 'QR doğrulandı, sipariş teslim edildi.' }) }} />}</div>
+}
+
+function QrScanner({ order, onClose, onVerified }) {
+  const videoRef = useRef(null); const streamRef = useRef(null); const [error, setError] = useState(''); const [raw, setRaw] = useState('')
+  useEffect(() => { let timer; const start = async () => { try { const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); streamRef.current = stream; videoRef.current.srcObject = stream; await videoRef.current.play(); if (!('BarcodeDetector' in window)) { setError('Tarayıcınız QR taramayı desteklemiyor. QR verisini aşağıdaki alana yapıştırabilirsiniz.'); return } const detector = new window.BarcodeDetector({ formats: ['qr_code'] }); timer = setInterval(async () => { const codes = await detector.detect(videoRef.current); if (codes[0]?.rawValue) verify(codes[0].rawValue) }, 700) } catch { setError('Kamera açılamadı. Kamera iznini kontrol edin veya QR verisini elle girin.') } }; start(); return () => { clearInterval(timer); streamRef.current?.getTracks().forEach(track => track.stop()) } }, [])
+  const verify = async value => { try { const qrData = JSON.parse(value); await api.post(`/orders/${order.id}/verify-qr`, { qr_data: qrData }); onVerified() } catch (e) { setError(e.response?.data?.detail || 'Geçersiz QR kodu.') } }
+  return <div className="modal-backdrop"><div className="scanner-modal"><button className="modal-close" onClick={onClose}>×</button><div className="eyebrow">QR DOĞRULAMA</div><h2>Sipariş QR kodunu okut</h2><video ref={videoRef} className="scanner-video" /><p className="muted">Kamerayı QR koduna yöneltin.</p>{error && <div className="error">{error}</div>}<textarea placeholder="QR JSON verisi" value={raw} onChange={event => setRaw(event.target.value)} /><button className="primary" onClick={() => verify(raw)} disabled={!raw}>QR’ı doğrula</button></div></div>
+}
